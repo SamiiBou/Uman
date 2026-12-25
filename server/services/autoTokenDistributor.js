@@ -10,12 +10,14 @@ import mongoose from 'mongoose';
 const AUTO_REWARD_AMOUNT = 0.5; // 0.5 tokens UMI par distribution
 const DISTRIBUTION_INTERVAL = '0 */2 * * *'; // Chaque 2 heures (à 00:00, 02:00, 04:00, etc.)
 
+const DISTRIBUTION_PERIOD_MS = 2 * 60 * 60 * 1000;
+
 let isRunning = false;
 
 /**
  * Fonction principale de distribution automatique
  */
-async function distributeAutoTokens() {
+async function distributeAutoTokens({ manual = false } = {}) {
   if (isRunning) {
     console.log('[AUTO DISTRIBUTOR] Une distribution est déjà en cours, ignorer cette exécution');
     return;
@@ -27,38 +29,22 @@ async function distributeAutoTokens() {
   try {
     console.log(`[AUTO DISTRIBUTOR] 🚀 Début de la distribution automatique de ${AUTO_REWARD_AMOUNT} tokens UMI à ${startTime.toISOString()}`);
     
-    // Récupérer tous les utilisateurs actifs (non temporaires et avec une adresse wallet)
-    const users = await User.find({ 
-      temporary: { $ne: true }, // Exclure les utilisateurs temporaires
-      walletAddress: { $exists: true, $ne: null } // Seulement les utilisateurs avec wallet
-    }).select('_id walletAddress username tokenBalance');
-
-    if (users.length === 0) {
-      console.log('[AUTO DISTRIBUTOR] ⚠️ Aucun utilisateur éligible trouvé');
-      return;
-    }
-
-    console.log(`[AUTO DISTRIBUTOR] 📊 ${users.length} utilisateurs éligibles trouvés`);
+    // Créneau de 2 h (heures paires UTC). Un même créneau ne peut créditer un compte qu'une fois,
+    // même si deux instances tournent ou si la mise à jour est relancée après une coupure.
+    const tick = manual
+      ? startTime
+      : new Date(Math.floor(startTime.getTime() / DISTRIBUTION_PERIOD_MS) * DISTRIBUTION_PERIOD_MS);
 
     // Mise à jour en lot pour optimiser les performances
     const updateResult = await User.updateMany(
       { 
         temporary: { $ne: true },
-        walletAddress: { $exists: true, $ne: null }
+        walletAddress: { $exists: true, $ne: null },
+        lastAutoDistributionAt: { $ne: tick }
       },
       { 
         $inc: { tokenBalance: AUTO_REWARD_AMOUNT },
-        $push: {
-          // Keep only the most recent entries to avoid unbounded document growth.
-          autoDistributionHistory: {
-            $each: [{
-              amount: AUTO_REWARD_AMOUNT,
-              timestamp: startTime,
-              type: 'auto_hourly'
-            }],
-            $slice: -100
-          }
-        }
+        $set: { lastAutoDistributionAt: tick }
       }
     );
 
@@ -82,8 +68,8 @@ async function distributeAutoTokens() {
         console.log(`  - ${user.username || 'No username'} (${user.walletAddress}): ${user.tokenBalance} tokens`);
       });
       
-      if (users.length > 10) {
-        console.log(`  ... et ${users.length - 10} autres utilisateurs`);
+      if (updateResult.modifiedCount > 10) {
+        console.log(`  ... et ${updateResult.modifiedCount - 10} autres utilisateurs`);
       }
     }
 
@@ -112,7 +98,7 @@ export function startAutoTokenDistribution() {
   console.log(`[AUTO DISTRIBUTOR] 💰 Montant par distribution: ${AUTO_REWARD_AMOUNT} tokens UMI`);
   
   // Programmer la tâche cron
-  const task = cron.schedule(DISTRIBUTION_INTERVAL, distributeAutoTokens, {
+  const task = cron.schedule(DISTRIBUTION_INTERVAL, () => distributeAutoTokens(), {
     scheduled: false, // Ne pas démarrer automatiquement
     timezone: process.env.TIMEZONE || 'UTC' // Utiliser le fuseau horaire configuré ou UTC par défaut
   });
@@ -172,7 +158,7 @@ function getNextExecutionTime() {
  */
 export async function manualDistributeTokens() {
   console.log('[AUTO DISTRIBUTOR] 🔧 Distribution manuelle déclenchée');
-  await distributeAutoTokens();
+  await distributeAutoTokens({ manual: true });
 }
 
 /**

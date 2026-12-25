@@ -208,12 +208,8 @@ const UserSchema = new mongoose.Schema(
     claimPending: { type: ClaimPendingSchema, default: null },
     claimsHistory: { type: [ClaimHistorySchema], default: [] },
 
-    /* ====== 🆕 Auto distribution history ========================= */
-    autoDistributionHistory: [{
-      amount: { type: Number, min: 0, required: true },
-      timestamp: { type: Date, default: Date.now },
-      type: { type: String, enum: ['auto_hourly', 'manual_admin'], default: 'auto_hourly' }
-    }],
+    /* ====== Dernier créneau de distribution automatique crédité === */
+    lastAutoDistributionAt: { type: Date },
 
     notifications: {
       enabled: { type: Boolean, default: false },  // vrai si l'utilisateur a accepté

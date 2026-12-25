@@ -297,7 +297,7 @@ async function monitorTx(userId, txId, nonce) {
 export const resumePendingTransactions = async () => {
   console.log('[resumePendingTransactions] 🔄 Checking for pending claims on startup');
   try {
-    const pendingWithoutTx = await User.find({ 'claimPending.txId': null })
+    const pendingWithoutTx = await User.find({ 'claimPending.nonce': { $exists: true }, 'claimPending.txId': null })
       .select('claimPending _id');
 
     for (const u of pendingWithoutTx) {
